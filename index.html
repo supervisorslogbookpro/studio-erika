@@ -124,6 +124,8 @@ main{max-width:1240px;margin:auto;padding:4px 16px 60px}#net{background:var(--pi
  <div class="bar"><label>Mês<input type="month" class="mes"></label><label class="ck" style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="pAll" style="width:auto;min-height:0"> Mostrar inativos</label><span class="sp"></span><button id="pAdd">+ Incluir aluno neste mês</button></div>
  <div class="kpis" id="pK"></div>
  <p><small id="pFonte"></small></p>
+ <style>.pend{margin:18px 0;border:2px solid var(--line);border-radius:16px;padding:16px 18px}.pend h3{margin:0 0 4px}.pend .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:8px 32px}.pend ul{margin:6px 0 0;padding-left:18px}.pend li{margin:3px 0}.pend .hd{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}</style>
+ <div class="pend" id="pend"></div>
  <div class="drop" id="drop"><input type="file" id="files" multiple accept="application/pdf,image/*" hidden><b>Arraste os comprovantes aqui</b> ou <button id="pick" class="pri">Escolher arquivos</button><small>PDF ou print do PIX. O app lê valor, data e pagador, encontra o aluno e sugere a baixa para você confirmar. Prints de tela levam alguns segundos a mais para ler.</small></div>
  <div id="queue"></div>
  <h2>Mensalidades</h2><div class="scroll"><table class="stack" id="pT"></table></div>
@@ -367,6 +369,13 @@ function renderPag(){
  const late=R.filter(x=>x.s.k==='late').length,wait=R.filter(x=>x.s.k==='wait').length,ativos=R.filter(x=>x.r.on!==false&&x.a.tipo!=='avulso').length;
  $('#pK').innerHTML=kpi('Previsto em '+MESES[+m.slice(5)-1],brl(prev))+kpi('Recebido',brl(rec),'em')+kpi('Falta receber',brl(Math.max(prev-rec,0)),prev-rec>0?'amb':'')+kpi('Atrasados · pendentes',late+' · '+wait,late?'red':'')+kpi('Mensalistas ativos no mês',String(ativos));
  $('#pFonte').textContent=ro.fixo?'Lista deste mês igual à planilha/fechamento: só aparecem os alunos que estavam matriculados nele.':'Mês ainda aberto: a lista mostra os alunos ativos hoje. Ela fica guardada para este mês na primeira baixa ou edição.';
+ {
+  const pa=R.filter(x=>x.s.k==='late'||x.s.k==='wait'),pd=despMes(m).filter(d=>d.status!=='Pago'&&d.cat!=='receita'&&d.cat!=='aporte').sort((a,b)=>(a.ordem??99)-(b.ordem??99)),
+   ta=pa.reduce((s,x)=>s+espR(x.a,x.r),0),td=pd.reduce((s,d)=>s+(+d.valor||0),0);
+  const li=(t,v,extra)=>`<li>${esc(t)} · <b>${brl(v)}</b>${extra?` <small>${esc(extra)}</small>`:''}</li>`;
+  $('#pend').innerHTML=`<div class="hd"><h3>Pendências de ${esc(mesNome(m))}</h3>${pa.length||pd.length?'<button class="pri" id="pendCopy">Copiar resumo</button>':''}</div>`+(pa.length||pd.length?`<div class="cols"><div><b>Mensalidades em aberto (${pa.length}) · ${brl(ta)}</b>${pa.length?`<ul>${pa.map(x=>li(x.a.nome,espR(x.a,x.r),(x.s.k==='late'?'atrasado':'pendente')+(x.a.pagador?' · paga: '+x.a.pagador:''))).join('')}</ul>`:'<p><small>Nenhuma.</small></p>'}</div><div><b>Contas a pagar (${pd.length}) · ${brl(td)}</b>${pd.length?`<ul>${pd.map(d=>li(d.desc,d.valor,d.cat==='pessoal'?'pessoal':d.cat==='reserva'?'reserva':'')).join('')}</ul>`:'<p><small>Nenhuma.</small></p>'}</div></div>`:'<p style="margin:6px 0 0"><span class="chip ok">Tudo em dia</span> Nenhum aluno nem conta pendente neste mês.</p>');
+  S.pendTxt=[`*Pendências do studio · ${mesNome(m)}*`,`(situação em ${ddmm(today())})`,'',`*Mensalidades em aberto (${pa.length}) · ${brl(ta)}*`,...pa.map(x=>`• ${x.a.nome} · ${brl(espR(x.a,x.r))}${x.s.k==='late'?' (atrasado)':''}${x.a.pagador?' · paga: '+x.a.pagador:''}`),'',`*Contas a pagar (${pd.length}) · ${brl(td)}*`,...pd.map(d=>`• ${d.desc} · ${brl(d.valor)}`),'',`A receber: ${brl(ta)} | A pagar: ${brl(td)}`].join('\n');
+ }
  const tbl=L=>`<thead><tr><th>Aluno</th><th>Instrutora</th><th class="n">Valor</th><th>Situação</th><th></th></tr></thead><tbody>${L.sort((x,y)=>ro.fixo?x.i-y.i:(ORD[x.s.k]-ORD[y.s.k]||x.a.nome.localeCompare(y.a.nome))).map(({a,r,s})=>`<tr class="${s.t==='Inativo'?'ina':''}"><td><b style="${s.t==='Inativo'?'text-decoration:line-through':''}">${esc(a.nome)}</b>${a.pagador?`<br><small>paga: ${esc(a.pagador)}</small>`:''}</td><td>${esc(a.instrutora)}</td><td class="n">${brl(s.p?s.p.valor:espR(a,r))}${a.tipo==='avulso'&&!s.p?`<br><small>${esc(r.au||1)} × ${brl(r.v)}</small>`:''}</td><td><span class="chip ${s.k}">${esc(s.t)}</span>${s.p&&s.p.origem==='comprovante'?'<br><small>por comprovante</small>':''}</td><td><div class="acts" style="justify-content:flex-start">${!s.p&&s.k!=='off'?`<button class="pri" data-pay="${esc(a.id)}">Dar baixa</button>`:''}<button data-row="${esc(a.id)}">Editar</button></div></td></tr>`).join('')}</tbody>`;
  const V=$('#pAll').checked?R:R.filter(x=>x.r.on!==false||x.s.p),ocultos=R.length-V.length;
  $('#pAll').parentNode.lastChild.textContent=' Mostrar inativos'+(ocultos?' ('+ocultos+')':'');
@@ -633,6 +642,7 @@ document.addEventListener('click',async e=>{
  if(D.row)return rowModal(D.row);
  if(b.id==='pAdd')return addToMonthModal();
  if(b.id==='pick')return $('#files').click();
+ if(b.id==='pendCopy'){try{await navigator.clipboard.writeText(S.pendTxt);toast('Resumo copiado. É só colar no WhatsApp')}catch(e){const t=document.createElement('textarea');t.value=S.pendTxt;document.body.appendChild(t);t.select();try{document.execCommand('copy');toast('Resumo copiado')}catch(_){toast('Não foi possível copiar')}t.remove()}return}
  if(D.qx){Q.splice(Q.findIndex(i=>i.k==D.qx),1);return renderQueue()}
  if(D.qok){b.disabled=true;await confirmQ(Q.find(i=>i.k==D.qok));toast('Baixa registrada');return renderQueue()}
  if(b.id==='qAll'){b.disabled=true;for(const it of Q.filter(i=>i.st==='ok'&&!i.dup&&i.c[0]&&i.c[0].sc>=80&&i.sel===i.c[0].id))await confirmQ(it);toast('Baixas registradas');return renderQueue()}
